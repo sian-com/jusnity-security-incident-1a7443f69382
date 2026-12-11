@@ -1,0 +1,37 @@
+name: jusnity-lab-d203-main
+
+x-lab-app: &lab-app
+  build: ./app
+  healthcheck:
+    test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+    interval: 2s
+    timeout: 3s
+    retries: 20
+
+services:
+  directory:
+    <<: *lab-app
+    environment:
+      LAB_ROLE: directory
+
+  servers:
+    <<: *lab-app
+    environment:
+      LAB_ROLE: servers
+    depends_on:
+      directory:
+        condition: service_healthy
+
+  vpn:
+    <<: *lab-app
+    environment:
+      LAB_ROLE: vpn
+      LAB_SOC_TOKEN: soc_demo_token_change_me
+    depends_on:
+      directory:
+        condition: service_healthy
+      servers:
+        condition: service_healthy
+    # ホストに出すのは VPN の入口だけ（127.0.0.1 に限定）
+    ports:
+      - "127.0.0.1:${LAB_PORT:-24700}:8000"
