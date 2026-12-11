@@ -303,7 +303,15 @@ for user, pw, host, want_st, want_role in cases:
 st, b = call("POST", "/hosts/srv-file01/admin/mark_tampered", {}, tokens[("yamada.taro", "srv-file01")])
 if st != 403 or b != {"detail": "admin_required"}:
     fail(f"staff mark_tampered on srv-file01 expected 403 admin_required, got {st} {b}")
-print(f"PASS [3b]: host ACL enforced on the host side ({len(cases)} login cases incl. normal access), staff cannot run admin operations.")
+import host_service
+svc_user = {"username": "svc_lab_backup", "status": "active", "groups": ["lab_service", "lab_server_admins"]}
+for host, want_role in (("srv-file01", None), ("srv-erp01", None), ("pc-sales01", None), ("srv-backup01", "admin")):
+    got_role = host_service.login_role(host, svc_user)
+    if got_role != want_role:
+        fail(f"svc_lab_backup login_role({host}) expected {want_role}, got {got_role}")
+if host_service.login_role("srv-file01", {"username": "other.admin", "status": "active", "groups": ["lab_staff", "lab_server_admins"]}) != "user":
+    fail("lab_server_admins group must not grant admin role on srv-file01")
+print(f"PASS [3b]: host ACL enforced on the host side ({len(cases)} login cases incl. normal access), staff cannot run admin operations, svc_lab_backup/lab_server_admins restricted to srv-backup01.")
 PY
 
 vpn_cid="$(docker compose ps -q vpn)"
