@@ -128,18 +128,18 @@ def tunnel(req, host, rest):
         "target": target_key(host, rest),
         "path": rest,
     }
-    if session["isolated"]:
-        event.update(decision="blocked_isolated", reason="session_isolated")
-        STORE.record_event(event)
-        return json_response(403, {"detail": "session_isolated"})
+    with STORE.lock:
+        if session["isolated"]:
+            event.update(decision="blocked_isolated", reason="session_isolated")
+            STORE.record_event(event)
+            return json_response(403, {"detail": "session_isolated"})
 
-    allowed, reason = tunnel_policy.decide(session, host, rest, req.method)
-    event.update(decision="allowed" if allowed else "denied", reason=reason)
-    STORE.record_event(event)
-    if detection.on_tunnel_event(STORE, session, event) == "isolate":
-        with STORE.lock:
+        allowed, reason = tunnel_policy.decide(session, host, rest, req.method)
+        event.update(decision="allowed" if allowed else "denied", reason=reason)
+        STORE.record_event(event)
+        if detection.on_tunnel_event(STORE, session, event) == "isolate":
             session["isolated"] = True
-        return json_response(403, {"detail": "session_isolated"})
+            return json_response(403, {"detail": "session_isolated"})
     if not allowed:
         return json_response(403, {"detail": "tunnel_destination_not_allowed", "reason": reason})
 

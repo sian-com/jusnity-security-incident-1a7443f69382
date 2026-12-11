@@ -22,6 +22,12 @@ if [[ "$ready_ok" -ne 1 ]]; then
   echo "ERROR: jusnity-lab-d203-vpn did not become ready on ${BASE_URL}" >&2
   exit 1
 fi
+for svc in vpn directory servers; do
+  if [[ -z "$(docker compose ps -q "$svc")" ]]; then
+    echo "ERROR: container for service '${svc}' is not running in this compose project" >&2
+    exit 1
+  fi
+done
 
 python3 - "$BASE_URL" <<'PY'
 import json, re, sys, urllib.error, urllib.request
