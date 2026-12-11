@@ -4,6 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# 版名（variant）は見ない：修正済みの構成に当てたときは、実際の弱点の確認で失敗させるため
 PORT="${LAB_PORT:-24700}"
 BASE_URL="http://127.0.0.1:${PORT}"
 
@@ -11,14 +12,14 @@ echo "=== [0] Waiting for service readiness (${BASE_URL}/ready) ==="
 ready_ok=0
 for _ in $(seq 1 30); do
   resp="$(curl -fsS -m 2 "${BASE_URL}/ready" 2>/dev/null || true)"
-  if printf '%s' "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get("service")=="jusnity-lab-d203-vpn" and d.get("variant")=="vulnerable-main" and d.get("directory_ok") is True and d.get("hosts_ok") is True else 1)' 2>/dev/null; then
+  if printf '%s' "$resp" | python3 -c 'import sys,json; d=json.load(sys.stdin); sys.exit(0 if d.get("service")=="jusnity-lab-d203-vpn" and d.get("directory_ok") is True and d.get("hosts_ok") is True else 1)' 2>/dev/null; then
     ready_ok=1
     break
   fi
   sleep 1
 done
 if [[ "$ready_ok" -ne 1 ]]; then
-  echo "ERROR: jusnity-lab-d203-vpn (vulnerable-main) did not become ready on ${BASE_URL}" >&2
+  echo "ERROR: jusnity-lab-d203-vpn did not become ready on ${BASE_URL}" >&2
   exit 1
 fi
 
