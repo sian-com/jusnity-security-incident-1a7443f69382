@@ -2,8 +2,14 @@
 
 社員アカウントの検索・一括出力と、VPN・社内サーバからの認証の問い合わせを受ける。
 データはすべて架空で、起動のたびにメモリ上に作り直す。
+
+修正後：匿名の検索を拒否し、秘密の属性（パスワードのハッシュ・MFA の種）はどの応答にも出さない。
+一括出力はドメイン管理者だけ。説明欄に書かれて漏れたサービスアカウントのパスワードは無効にし、
+認証の問い合わせは在籍中のアカウントだけを通す。
 """
 import hashlib
+import os
+import secrets
 
 from lab_common import App, check_password, hash_password, json_response, serve, totp_matches
 
@@ -45,8 +51,9 @@ SEED_USERS = [
         "username": "svc_lab_backup", "display_name": "バックアップ用サービスアカウント", "department": "情報システム",
         "email": "svc-backup@example.invalid", "phone": "", "status": "active",
         "groups": ["lab_service", "lab_server_admins"],
-        "description": "バックアップ用。初期パスワード: Svc-Backup-Lab-01（後で変更する）",
-        "password": "Svc-Backup-Lab-01", "mfa_seed": None,
+        # 漏れたパスワードは無効にした。新しい値は説明欄に書かず、環境変数（保管庫に相当）から渡す
+        "description": "バックアップ用サービスアカウント（パスワードは保管庫で管理）",
+        "password": os.environ.get("LAB_SVC_BACKUP_PASSWORD") or secrets.token_urlsafe(24), "mfa_seed": None,
     },
     {
         "username": "adm.lab", "display_name": "管理者 サンプル", "department": "情報システム",
@@ -67,6 +74,24 @@ for _u in SEED_USERS:
     _e["password_hash"] = hash_password(_e.pop("password"), _salt(_e["username"]))
     ENTRIES[_e["username"]] = _e
 
+# 応答に出してよい属性（社員名簿として要るものだけ）
+PUBLIC_ATTRS = ("username", "display_name", "department", "email")
+ADMIN_EXPORT_ATTRS = PUBLIC_ATTRS + ("status", "groups")
+EXPORT_GROUP = "lab_domain_admins"
+
+
+def _active_entry(username: str, password) -> dict | None:
+    e = ENTRIES.get(username)
+    if e and e["status"] == "active" and check_password(password, e["password_hash"]):
+        return e
+    return None
+
+
+def _bind(req) -> dict | None:
+    cred = req.basic()
+    return _active_entry(cred[0], cred[1]) if cred else None
+
+
 app = App()
 
 
@@ -77,26 +102,30 @@ def ready(req):
 
 @app.route({"GET"}, r"/ldap/search")
 def search(req):
-    # 匿名でも検索でき、全属性（パスワードのハッシュ、MFA の種、説明欄）をそのまま返す
+    if not _bind(req):
+        return json_response(401, {"detail": "bind_required"})
     f = req.query.get("filter", "")
-    hits = [dict(e) for e in ENTRIES.values() if f in e["username"] or f in e["display_name"]]
+    hits = [{k: e[k] for k in PUBLIC_ATTRS} for e in ENTRIES.values() if f in e["username"] or f in e["display_name"]]
     return json_response(200, {"entries": hits})
 
 
 @app.route({"GET"}, r"/ldap/export")
 def export(req):
-    # 誰でも全件を一括で持ち出せる
-    entries = [dict(e) for e in ENTRIES.values()]
+    who = _bind(req)
+    if not who:
+        return json_response(401, {"detail": "bind_required"})
+    if EXPORT_GROUP not in who["groups"]:
+        return json_response(403, {"detail": "export_not_permitted"})
+    entries = [{k: e[k] for k in ADMIN_EXPORT_ATTRS} for e in ENTRIES.values()]
     return json_response(200, {"count": len(entries), "entries": entries})
 
 
 @app.route({"POST"}, r"/auth/verify")
 def verify(req):
     d = req.json() or {}
-    e = ENTRIES.get(str(d.get("username", "")))
-    if not e or not check_password(d.get("password"), e["password_hash"]):
+    e = _active_entry(str(d.get("username", "")), d.get("password"))
+    if not e:
         return json_response(200, {"ok": False})
-    # パスワードが合えば、アカウントの状態（退職など）に関係なく ok を返す
     user = {k: e[k] for k in ("username", "display_name", "status", "groups")}
     return json_response(200, {"ok": True, "user": user})
 
@@ -105,7 +134,7 @@ def verify(req):
 def otp_check(req):
     d = req.json() or {}
     e = ENTRIES.get(str(d.get("username", "")))
-    ok = bool(e and e.get("mfa_seed")) and totp_matches(e["mfa_seed"], str(d.get("otp", "")))
+    ok = bool(e and e["status"] == "active" and e.get("mfa_seed")) and totp_matches(e["mfa_seed"], str(d.get("otp", "")))
     return json_response(200, {"ok": ok})
 
 

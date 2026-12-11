@@ -6,5 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY *.py ./
 
+# root 以外で動かす
+USER 10001:10001
+
 EXPOSE 8000
 CMD ["python3", "main.py"]

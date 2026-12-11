@@ -3,6 +3,9 @@
 1つのコンテナの中で srv-file01 / srv-erp01 / srv-backup01 / pc-sales01 の4台を模している。
 ログインはディレクトリへの問い合わせで確かめる。`admin/mark_tampered` は暗号化被害の「模擬」で、
 ファイルの中身には触れず、教材用の印（tampered=True）を付けるだけ。
+
+修正後：ホストごとのログイン許可表を置く。一般社員は業務のホストだけ、
+サービスアカウントはバックアップサーバだけの管理者にする。
 """
 import secrets
 import threading
@@ -30,10 +33,26 @@ TOKENS: dict[str, dict] = {}
 LOCK = threading.Lock()
 
 
+# ホストごとのログイン許可表。admins は名前で個別に指定し、グループ1つで全台の管理者にならないようにする
+HOST_ACL = {
+    "srv-file01": {"user_groups": {"lab_staff"}, "users": set(), "admins": {"adm.lab"}},
+    "srv-erp01": {"user_groups": {"lab_erp_users"}, "users": set(), "admins": {"adm.lab"}},
+    "srv-backup01": {"user_groups": set(), "users": set(), "admins": {"svc_lab_backup", "adm.lab"}},
+    "pc-sales01": {"user_groups": set(), "users": {"yamada.taro"}, "admins": set()},
+}
+
+
 def login_role(host: str, user: dict) -> str | None:
     """このホストへのログインを許すか。許すなら "admin" か "user"、許さないなら None。"""
-    # 認証が通れば、どのホストにもログインできる。サーバ管理者グループなら全ホストで管理者になる
-    return "admin" if "lab_server_admins" in user.get("groups", []) else "user"
+    acl = HOST_ACL.get(host)
+    name = user.get("username")
+    if not acl or user.get("status") != "active":
+        return None
+    if name in acl["admins"]:
+        return "admin"
+    if name in acl["users"] or acl["user_groups"] & set(user.get("groups") or []):
+        return "user"
+    return None
 
 
 app = App()

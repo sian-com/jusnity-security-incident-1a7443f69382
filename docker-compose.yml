@@ -1,7 +1,10 @@
-name: jusnity-lab-d203-main
+name: jusnity-lab-d203-solution
 
 x-lab-app: &lab-app
   build: ./app
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
   healthcheck:
     test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
     interval: 2s
@@ -13,6 +16,8 @@ services:
     <<: *lab-app
     environment:
       LAB_ROLE: directory
+    networks:
+      - corp
 
   servers:
     <<: *lab-app
@@ -21,6 +26,8 @@ services:
     depends_on:
       directory:
         condition: service_healthy
+    networks:
+      - corp
 
   vpn:
     <<: *lab-app
@@ -35,3 +42,13 @@ services:
     # ホストに出すのは VPN の入口だけ（127.0.0.1 に限定）
     ports:
       - "127.0.0.1:${LAB_PORT:-24700}:8000"
+    networks:
+      - edge
+      - corp
+
+networks:
+  # ホストとつなぐのは VPN の入口だけ
+  edge:
+  # 社内側は外部へ出られない内部ネットワーク
+  corp:
+    internal: true
